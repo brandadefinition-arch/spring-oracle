@@ -3,40 +3,30 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    
-    <!-- SEO Meta Tags -->
-    <title>鲤马翻身记 - 2026好运祈福小游戏</title>
-    <meta name="description" content="帮可爱的麻薯鲤马翻身，召唤真龙飞升！在线求上上签，2026好运连连。超解压的疗愈系小游戏，测测你的手气！">
-    <meta name="keywords" content="鲤马翻身, 锦鲤, 好运, 小游戏, 祈福, 2026, 龙年, 疗愈游戏, 解压">
-    <meta name="author" content="LiMa Game">
-    
-    <!-- Open Graph / Social Media Sharing -->
-    <meta property="og:type" content="website">
-    <meta property="og:title" content="鲤马翻身记 - 2026好运祈福小游戏">
-    <meta property="og:description" content="快来帮笨拙的鲤马翻身！成功化龙飞升，领取你的专属上上签。">
-    <meta property="og:image" content="https://api.dicebear.com/7.x/fun-emoji/svg?seed=LiMa&backgroundColor=b6e3f4">
-    
-    <!-- Libraries -->
+    <title>鲤马翻身记 - 2026好运祈福</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-
-    <!-- Custom Styles -->
     <style>
-        body {
-            touch-action: manipulation; /* Prevent double-tap zoom */
-            overflow: hidden;
-            background-color: #FFF1F2; /* rose-50 */
+        body { 
+            touch-action: manipulation; 
+            overflow: hidden; 
+            background-color: #FFF7ED; 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             -webkit-tap-highlight-color: transparent;
         }
-        
-        /* Animation Definitions */
+        /* 动画定义保持不变 */
         @keyframes walk { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg) translateY(-5px); } }
-        .animate-walk { animation: walk 0.6s infinite ease-in-out; }
+        .animate-walk { animation: walk 0.8s infinite ease-in-out; }
         
-        @keyframes slip { 0% { transform: rotate(0); } 100% { transform: rotate(-90deg); } }
-        .animate-slip { animation: slip 0.5s forwards cubic-bezier(0.4, 0, 0.2, 1); }
+        @keyframes slip-flip { 
+            0% { transform: rotate(0); } 
+            20% { transform: rotate(10deg) translateY(-10px); } 
+            40% { transform: rotate(-90deg) translateY(0); } 
+            100% { transform: rotate(-180deg); } 
+        }
+        .animate-slip { animation: slip-flip 0.8s forwards cubic-bezier(0.6, -0.28, 0.735, 0.045); }
 
         @keyframes wiggle { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(20deg); } }
         .animate-wiggle { animation: wiggle 0.2s infinite; transform-origin: top center; }
@@ -56,58 +46,566 @@
         .animate-dragon-rise { animation: dragonRise 4s ease-out forwards; }
 
         @keyframes failSpin { 
-            0% { transform: rotate(0deg); } 
-            50% { transform: rotate(360deg) translateY(-50px); } 
-            100% { transform: rotate(720deg) translateY(0); } 
+            0% { transform: rotate(-180deg); } 
+            50% { transform: rotate(180deg) translateY(-50px); } 
+            100% { transform: rotate(540deg) translateY(0); } 
         }
         .animate-fail-spin { animation: failSpin 0.8s ease-in-out; }
         
         @keyframes floatUp { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-80px); } }
         .animate-float-text { animation: floatUp 0.5s ease-out forwards; }
+
+        @keyframes note-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+        .animate-note { animation: note-bounce 1s infinite; }
     </style>
 </head>
 <body>
     <div id="root"></div>
 
     <script type="text/babel">
-        const { useState, useEffect, useRef, useMemo, useCallback, memo } = React;
+        const { useState, useEffect, useRef, useCallback, memo } = React;
 
-        // --- 0. Optimized Icons (Memoized) ---
-        
-        const IconRestart = memo(() => (
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                <path d="M3 3v5h5" />
-            </svg>
-        ));
+        // --- 静态常量 (提取以避免重复分配) ---
+        const TARGET_START = 48.5; 
+        const TARGET_END = 51.5;
+        const PARTICLE_LIFETIME = 600;
+
+        // --- 音效引擎 (优化初始化逻辑) ---
+        const sfxEngine = {
+            ctx: null,
+            init: function() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        this.ctx = new AudioContext();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            },
+            play: function(type) {
+                // 只有在 ctx 存在时才尝试播放，避免无谓的检查
+                if (!this.ctx) this.init();
+                if (!this.ctx) return;
+                
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                switch (type) {
+                    case 'coin':
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(1200, t);
+                        osc.frequency.exponentialRampToValueAtTime(2000, t + 0.1);
+                        gain.gain.setValueAtTime(0.3, t);
+                        gain.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
+                        osc.start(t);
+                        osc.stop(t + 0.3);
+                        break;
+                    case 'pop':
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(400, t);
+                        gain.gain.setValueAtTime(0.1, t);
+                        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+                        osc.start(t);
+                        osc.stop(t + 0.1);
+                        break;
+                    case 'win':
+                        const now = t;
+                        [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
+                            const o = this.ctx.createOscillator();
+                            const g = this.ctx.createGain();
+                            o.connect(g);
+                            g.connect(this.ctx.destination);
+                            o.type = 'square';
+                            o.frequency.value = freq;
+                            g.gain.setValueAtTime(0.05, now + i * 0.1);
+                            g.gain.linearRampToValueAtTime(0, now + i * 0.1 + 0.4);
+                            o.start(now + i * 0.1);
+                            o.stop(now + i * 0.1 + 0.4);
+                        });
+                        break;
+                    case 'fail':
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(300, t);
+                        osc.frequency.linearRampToValueAtTime(50, t + 0.5);
+                        gain.gain.setValueAtTime(0.2, t);
+                        gain.gain.linearRampToValueAtTime(0, t + 0.5);
+                        osc.start(t);
+                        osc.stop(t + 0.5);
+                        break;
+                }
+            }
+        };
+
+        // --- 主逻辑组件 ---
+        const LiMaGame = () => {
+            const [gameState, setGameState] = useState('intro');
+            const [coins, setCoins] = useState(0);
+            const [clickCount, setClickCount] = useState(0);
+            const [timeLeft, setTimeLeft] = useState(10);
+            const [particles, setParticles] = useState([]);
+            const [playerName, setPlayerName] = useState("");
+            const [timestamp, setTimestamp] = useState("");
+            const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+            const [animState, setAnimState] = useState('idle'); 
+            const [message, setMessage] = useState("");
+
+            const bgmRef = useRef(null);
+            const powerRef = useRef(0);
+            const sliderRef = useRef(null);
+            const physicsRef = useRef({ pos: 0, velocity: 1.5, direction: 1, mode: 'normal', lastChange: 0 });
+            const requestRef = useRef();
+
+            // BGM Control
+            const toggleMusic = useCallback(() => {
+                sfxEngine.init();
+                if (bgmRef.current) {
+                    if (isMusicPlaying) {
+                        bgmRef.current.pause();
+                        setIsMusicPlaying(false);
+                    } else {
+                        bgmRef.current.play().catch(e => console.log("Autoplay blocked:", e));
+                        setIsMusicPlaying(true);
+                    }
+                }
+            }, [isMusicPlaying]);
+
+            // 优化后的粒子清理逻辑：只在 particles 存在时启动一个 interval，而不是在每次添加粒子时重建 timer
+            useEffect(() => {
+                if (particles.length === 0) return;
+                
+                const timer = setInterval(() => {
+                    setParticles(prev => {
+                        const now = Date.now();
+                        // 批量过滤过期粒子
+                        const remaining = prev.filter(p => now - p.id < PARTICLE_LIFETIME);
+                        return remaining.length === prev.length ? prev : remaining;
+                    });
+                }, 200);
+                
+                return () => clearInterval(timer);
+            }, [particles.length > 0]); // 依赖项改为布尔值，大幅减少 effect 触发频率
+
+            const addParticle = useCallback((x, y) => {
+                setParticles(prev => [...prev, { id: Date.now() + Math.random(), x, y, val: '+1' }]);
+            }, []);
+
+            const handleScreenClick = useCallback((e) => {
+                sfxEngine.init();
+                
+                if (gameState !== 'shaking') return;
+                if (e.type === 'mousedown' && 'ontouchstart' in window) return; // 防止触摸设备上的双重触发
+
+                sfxEngine.play('coin');
+
+                if (e.type === 'touchstart') {
+                    // 支持多点触控
+                    let points = 0;
+                    for (let i = 0; i < e.changedTouches.length; i++) {
+                        const t = e.changedTouches[i];
+                        addParticle(t.clientX, t.clientY);
+                        points++;
+                    }
+                    setClickCount(c => c + points);
+                } else {
+                    addParticle(e.clientX, e.clientY);
+                    setClickCount(c => c + 1);
+                }
+                
+                setAnimState('shake-fish');
+                setTimeout(() => setAnimState('idle'), 50);
+            }, [gameState, addParticle]);
+
+            // 倒计时逻辑
+            useEffect(() => {
+                if (gameState !== 'shaking') return;
+                
+                const timer = setInterval(() => {
+                    setTimeLeft(prev => {
+                        if (prev <= 1) {
+                            clearInterval(timer);
+                            // 必须在下一个 tick 更新状态以避免冲突
+                            setTimeout(() => setGameState('transition'), 0);
+                            return 0;
+                        }
+                        return prev - 1;
+                    });
+                }, 1000);
+                return () => clearInterval(timer);
+            }, [gameState]);
+
+            // 阶段转换逻辑
+            useEffect(() => {
+                if (gameState === 'transition') {
+                    const earned = Math.max(1, Math.min(8, Math.floor(clickCount / 19)));
+                    setCoins(earned);
+                    setMessage(`点击 ${clickCount} 次！获得 ${earned} 金币！`);
+                    sfxEngine.play('win');
+                    
+                    const t = setTimeout(() => {
+                        setGameState('playing');
+                        setMessage("点击滑块，帮它翻身！");
+                        physicsRef.current = { pos: 0, velocity: 1.5, direction: 1, mode: 'normal', lastChange: Date.now() };
+                        powerRef.current = 0; 
+                    }, 2000);
+                    return () => clearTimeout(t);
+                }
+            }, [gameState, clickCount]);
+
+            // 物理循环
+            useEffect(() => {
+                if (gameState !== 'playing') return;
+                
+                let isRunning = true;
+                const animate = () => {
+                    if (!isRunning) return;
+                    
+                    const now = Date.now();
+                    const p = physicsRef.current;
+                    
+                    // 随机改变模式
+                    if (now - p.lastChange > Math.random() * 1000 + 500) {
+                        const rand = Math.random();
+                        if (rand < 0.5) p.mode = 'normal'; 
+                        else if (rand < 0.7) p.mode = 'pause'; 
+                        else if (rand < 0.85) p.mode = 'reverse'; 
+                        else p.mode = 'sprint'; 
+                        p.lastChange = now;
+                    }
+
+                    let currentVelocity = p.velocity;
+                    if (p.mode === 'pause') currentVelocity = 0;
+                    else if (p.mode === 'reverse') currentVelocity = -p.velocity * 1.5; 
+                    else if (p.mode === 'sprint') currentVelocity = p.velocity * 3; 
+                    
+                    let nextPos = p.pos + (currentVelocity * p.direction);
+                    // 边界碰撞
+                    if (nextPos >= 100) { nextPos = 100; p.direction = -1; p.mode = 'normal'; } 
+                    else if (nextPos <= 0) { nextPos = 0; p.direction = 1; p.mode = 'normal'; }
+                    
+                    p.pos = nextPos;
+                    powerRef.current = nextPos; 
+                    
+                    // 直接操作 DOM 避免 React 重渲染
+                    if (sliderRef.current) {
+                        sliderRef.current.style.left = `${nextPos}%`;
+                    }
+                    
+                    requestRef.current = requestAnimationFrame(animate);
+                };
+                
+                requestRef.current = requestAnimationFrame(animate);
+                return () => {
+                    isRunning = false;
+                    cancelAnimationFrame(requestRef.current);
+                };
+            }, [gameState]);
+
+            const handleFlip = useCallback(() => {
+                if (gameState !== 'playing') return;
+                
+                const currentPower = powerRef.current; 
+                const newCoins = coins - 1;
+                setCoins(newCoins);
+                
+                const isSuccess = currentPower >= TARGET_START && currentPower <= TARGET_END;
+                setGameState('animating'); 
+                
+                if (isSuccess) {
+                    sfxEngine.play('win');
+                    setMessage("翻身成功！化龙飞升！");
+                    setAnimState('soar');
+                    setTimeout(() => setGameState('naming'), 4000);
+                } else {
+                    sfxEngine.play('fail');
+                    setMessage(newCoins > 0 ? "没扶稳... 再来！" : "金币耗尽... 躺平了");
+                    setAnimState('spin-fail');
+                    setTimeout(() => {
+                        if (newCoins > 0) {
+                            setGameState('playing');
+                            setAnimState('idle'); 
+                            setMessage("看准绿色区域点击！");
+                            // 重置物理状态
+                            physicsRef.current = { pos: 0, velocity: 1.5, direction: 1, mode: 'normal', lastChange: Date.now() };
+                        } else {
+                            setGameState('gameover');
+                            setAnimState('fallen-freeze');
+                        }
+                    }, 1500);
+                }
+            }, [gameState, coins]);
+
+            const handleNameSubmit = (e) => {
+                e.preventDefault();
+                sfxEngine.play('pop');
+                if (!playerName.trim()) return;
+                const now = new Date();
+                setTimestamp(`${now.getFullYear()}.${now.getMonth()+1}.${now.getDate()} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`);
+                setGameState('certificate');
+                sfxEngine.play('win');
+            };
+
+            const resetGame = (e) => {
+                e && e.stopPropagation();
+                sfxEngine.play('pop');
+                setGameState('intro');
+                setCoins(0);
+                setClickCount(0);
+                setTimeLeft(10);
+                powerRef.current = 0; 
+                if(sliderRef.current) sliderRef.current.style.left = '0%'; 
+                setAnimState('idle');
+                setMessage("");
+                setPlayerName("");
+            };
+
+            // 介绍动画序列
+            useEffect(() => {
+                if (gameState === 'intro') {
+                    setMessage("我是圆滚滚的鲤马...");
+                    setAnimState('walk'); 
+                    
+                    const t1 = setTimeout(() => { 
+                        sfxEngine.play('fail'); 
+                        setMessage("脚滑了！"); 
+                        setAnimState('slip'); 
+                    }, 3000);
+
+                    const t2 = setTimeout(() => { 
+                        setAnimState('fallen-freeze'); 
+                        setMessage("翻不过来了... 救命"); 
+                    }, 3600);
+                    
+                    return () => { clearTimeout(t1); clearTimeout(t2); };
+                }
+            }, [gameState]);
+
+            const isDragonBackground = gameState === 'naming' || gameState === 'certificate';
+
+            return (
+                <div 
+                    className="min-h-screen flex flex-col items-center justify-center relative touch-manipulation"
+                    onMouseDown={handleScreenClick}
+                    onTouchStart={handleScreenClick}
+                >
+                    <audio 
+                        ref={bgmRef} 
+                        loop 
+                        src="https://cdn.pixabay.com/audio/2022/03/15/audio_1416e94998.mp3" 
+                        crossOrigin="anonymous"
+                    />
+
+                    <div className="absolute top-4 right-4 z-50 cursor-pointer" onClick={(e) => { e.stopPropagation(); toggleMusic(); }}>
+                        <IconMusic isPlaying={isMusicPlaying} />
+                    </div>
+
+                    {gameState !== 'intro' && (
+                        <div className="absolute top-0 w-full p-4 flex justify-between items-start z-30 pointer-events-none animate-fade-in">
+                            <div className="bg-white/90 backdrop-blur px-4 py-2 rounded-full shadow-md border-2 border-rose-200 flex items-center gap-2">
+                                <div className="w-8 h-8"><CoinIcon /></div>
+                                <span className="font-bold text-xl text-orange-600">{coins}</span>
+                            </div>
+                        </div>
+                    )}
+
+                    <ParticleSystem particles={particles} />
+
+                    {(animState === 'soar' || isDragonBackground) && (
+                        <MajesticDragon isBackground={isDragonBackground} />
+                    )}
+
+                    <div className="z-10 w-full max-w-md h-full flex flex-col items-center justify-center p-4 gap-4 pointer-events-none">
+                        
+                        {(gameState === 'intro' || gameState === 'success' || gameState === 'certificate') && (
+                            <div className="w-full mt-4">
+                                <GameBrandTitle isSuccess={gameState === 'certificate'} />
+                            </div>
+                        )}
+
+                        <div className="relative w-full h-[320px] flex items-center justify-center shrink-0">
+                            {!isDragonBackground && (
+                                <div className="relative w-full h-full flex items-center justify-center">
+                                    <div className={`w-64 h-64 transition-all duration-500 relative
+                                        ${animState === 'walk' ? 'animate-walk' : ''}
+                                        ${animState === 'slip' ? 'animate-slip' : ''}
+                                        ${animState === 'soar' ? 'animate-soar-lima' : ''}
+                                        ${animState === 'spin-fail' ? 'animate-fail-spin' : ''}
+                                        ${animState === 'fallen-freeze' || gameState === 'gameover' ? '-rotate-180' : ''}
+                                        `}>
+                                        {gameState === 'shaking' || gameState === 'transition' ? (
+                                            <div className={animState === 'shake-fish' ? 'rotate-12 scale-110 transition-transform' : ''}>
+                                                <PiggyBank />
+                                            </div>
+                                        ) : (
+                                            <MochiLiMa 
+                                                isBack={gameState === 'playing' || gameState === 'animating'} 
+                                                isFallen={false} 
+                                                isDizzy={gameState === 'gameover' || animState === 'fallen-freeze' || gameState === 'playing'} 
+                                            />
+                                        )}
+                                    </div>
+
+                                    {gameState === 'intro' && animState === 'fallen-freeze' && (
+                                        <div className="absolute top-[85%] pointer-events-auto animate-in fade-in zoom-in duration-500">
+                                            <button 
+                                                onClick={(e) => {e.stopPropagation(); sfxEngine.play('pop'); setGameState('shaking'); setMessage("狂点屏幕摇钱！！");}}
+                                                className="bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 px-12 rounded-full shadow-xl animate-pulse text-xl flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                                            >
+                                                <IconHand /> 救救鲤马
+                                            </button>
+                                        </div>
+                                    )}
+                                    
+                                    {gameState === 'shaking' && (
+                                        <div className="absolute bottom-0 text-center w-full">
+                                            <div className="text-8xl font-black text-slate-900 opacity-5">{clickCount}</div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {gameState === 'naming' && (
+                                <div className="bg-white/90 backdrop-blur-md p-6 rounded-2xl shadow-2xl w-full max-w-xs pointer-events-auto animate-in zoom-in z-[10000]">
+                                    <h3 className="text-xl font-bold text-center text-orange-600 mb-4">✨ 有缘人留名 ✨</h3>
+                                    <form onSubmit={handleNameSubmit} className="flex flex-col gap-4">
+                                        <input 
+                                            type="text" 
+                                            value={playerName}
+                                            onChange={(e) => setPlayerName(e.target.value)}
+                                            placeholder="输入你的名字..."
+                                            className="w-full px-4 py-3 rounded-xl border-2 border-orange-200 focus:border-orange-500 outline-none text-center font-bold text-lg"
+                                            maxLength={8}
+                                            autoFocus
+                                        />
+                                        <button type="submit" className="w-full bg-orange-500 text-white py-3 rounded-xl font-bold shadow-lg hover:bg-orange-600">
+                                            生成灵签
+                                        </button>
+                                    </form>
+                                </div>
+                            )}
+
+                            {gameState === 'certificate' && (
+                                <div className="bg-[#FFFBEB] p-6 rounded-lg shadow-2xl w-64 border-4 border-orange-500 flex flex-col items-center gap-2 pointer-events-auto animate-in slide-in-from-bottom-10 relative overflow-hidden z-[10000]">
+                                    <div className="absolute inset-0 opacity-10 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCI+PGNpcmNsZSBjeD0iMiIgY3k9IjIiIHI9IjEiIGZpbGw9IiMwMDAiLz48L3N2Zz4=')]"></div>
+                                    <div className="text-red-600 font-bold text-lg border-2 border-red-600 px-2 py-0.5 rounded mb-2">上上签</div>
+                                    <h2 className="text-2xl font-black text-slate-800">{playerName}</h2>
+                                    <div className="w-full h-px bg-orange-200 my-1"></div>
+                                    <p className="text-sm text-slate-500 font-mono">{timestamp}</p>
+                                    <div className="text-4xl my-2">🐉</div>
+                                    <p className="text-orange-600 font-bold text-xl">飞龙在天</p>
+                                    <p className="text-xs text-slate-400 mt-2">鲤马翻身记 · 留念</p>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="w-full max-w-md z-20 flex flex-col gap-4 pointer-events-auto min-h-[100px]">
+                            {gameState !== 'naming' && gameState !== 'certificate' && (
+                                <div className={`text-center h-8 transition-opacity duration-300 ${message ? 'opacity-100' : 'opacity-0'}`}>
+                                    <span className="bg-white/80 px-6 py-2 rounded-xl shadow-sm text-slate-600 font-bold text-sm border border-slate-200">
+                                        {message}
+                                    </span>
+                                </div>
+                            )}
+
+                            {gameState === 'shaking' && (
+                                <div className="space-y-2 animate-in slide-in-from-bottom-5">
+                                    <div className="flex justify-between text-xs font-bold text-slate-400 uppercase tracking-widest">
+                                        <span>Time Limit</span>
+                                        <span>{timeLeft}s</span>
+                                    </div>
+                                    <div className="w-full h-4 bg-slate-200 rounded-full overflow-hidden border border-slate-300">
+                                        <div className="h-full bg-red-500 transition-all duration-1000 ease-linear" style={{ width: `${(timeLeft / 10) * 100}%` }} />
+                                    </div>
+                                </div>
+                            )}
+
+                            {(gameState === 'playing' || gameState === 'animating' || gameState === 'gameover') && (
+                                <div className="bg-white/90 backdrop-blur-xl p-6 rounded-[2rem] shadow-xl border border-white">
+                                    <div className="relative h-14 bg-slate-100 rounded-full overflow-hidden mb-6 shadow-inner border border-slate-200">
+                                        <div className="absolute top-0 bottom-0 bg-green-400 z-10 opacity-80"
+                                            style={{ left: `${TARGET_START}%`, width: `${TARGET_END - TARGET_START}%` }}>
+                                            <div className="w-full h-full animate-pulse bg-white/40"></div>
+                                        </div>
+                                        
+                                        <div ref={sliderRef} className="absolute top-1/2 -translate-y-1/2 w-6 h-6 z-20 transition-transform" style={{ left: '0%', transform: 'translate(-50%, -50%)' }}>
+                                            <CoinIcon size="w-full h-full" />
+                                        </div>
+                                    </div>
+
+                                    {gameState === 'gameover' ? (
+                                        <button onClick={resetGame} className="w-full py-4 bg-slate-800 text-white rounded-2xl font-bold shadow-lg hover:bg-slate-700 transition cursor-pointer">
+                                            没钱了... 重开
+                                        </button>
+                                    ) : (
+                                        <button 
+                                            onClick={(e) => { e.stopPropagation(); handleFlip(); }}
+                                            disabled={gameState !== 'playing'}
+                                            className={`w-full py-4 rounded-2xl font-bold text-xl shadow-lg transition-all active:scale-[0.98]
+                                                ${gameState === 'playing' 
+                                                ? 'bg-gradient-to-r from-orange-400 to-red-500 text-white shadow-orange-200 border-b-4 border-orange-600 cursor-pointer' 
+                                                : 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none border-b-4 border-slate-300'}`}
+                                        >
+                                            {gameState === 'playing' ? (
+                                                <span className="flex items-center justify-center gap-2">
+                                                    <Coins size={20} /> 消耗金币翻身 <Coins size={20} />
+                                                </span>
+                                            ) : '祈祷中...'}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+
+                            {gameState === 'certificate' && (
+                                <button onClick={resetGame} className="w-full py-4 bg-gradient-to-r from-yellow-400 to-orange-500 text-white font-bold rounded-2xl shadow-xl animate-bounce text-xl cursor-pointer">
+                                    再来一次！
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- 提取的静态 SVG 组件 (底部定义，保持代码整洁) ---
 
         const IconHand = memo(() => (
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0" />
-                <path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2" />
-                <path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8" />
-                <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
-            </svg>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0" /><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2" /><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8" /><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" /></svg>
         ));
 
         const CoinIcon = memo(({ size = "w-full h-full" }) => (
-            <svg viewBox="0 0 100 100" className={`${size} drop-shadow-md`}>
-                <circle cx="50" cy="50" r="45" fill="#FBBF24" stroke="#D97706" strokeWidth="4"/>
-                <rect x="35" y="35" width="30" height="30" rx="4" fill="#B45309" opacity="0.6"/>
-                <path d="M50 15 Q 60 25, 50 35" stroke="#B45309" strokeWidth="3" fill="none" opacity="0.5"/>
-            </svg>
+            <svg viewBox="0 0 100 100" className={`${size} drop-shadow-md`}><circle cx="50" cy="50" r="45" fill="#FBBF24" stroke="#D97706" strokeWidth="4"/><rect x="35" y="35" width="30" height="30" rx="4" fill="#B45309" opacity="0.6"/><path d="M50 15 Q 60 25, 50 35" stroke="#B45309" strokeWidth="3" fill="none" opacity="0.5"/></svg>
         ));
 
         const Coins = memo(({ size }) => (
-            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="8" cy="8" r="6" />
-                <path d="M18.09 10.37A6 6 0 1 1 10.34 18" />
-                <path d="M7 6h1v4" />
-                <path d="m16.71 13.88.7.71-2.82 2.82" />
-            </svg>
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="8" cy="8" r="6" /><path d="M18.09 10.37A6 6 0 1 1 10.34 18" /><path d="M7 6h1v4" /><path d="m16.71 13.88.7.71-2.82 2.82" /></svg>
         ));
 
-        // --- 1. Optimized Art Assets (Memoized) ---
+        const IconMusic = memo(({ isPlaying }) => (
+            <div className={`p-2 rounded-full bg-white/80 backdrop-blur shadow-md border border-orange-200 transition-all ${isPlaying ? 'text-orange-500 border-orange-400' : 'text-slate-400'}`}>
+                {isPlaying ? (
+                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="animate-note"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
+                ) : (
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M9 9v3.13a4 4 0 0 0-.75-.13A4 4 0 1 0 12.25 16v-2.35l4-2.35v1.83a4 4 0 0 0-.75-.13A4 4 0 1 0 19.5 17V5l-4 2.35"></path></svg>
+                )}
+            </div>
+        ));
+
+        const ParticleSystem = memo(({ particles }) => (
+            <>
+                {particles.map(p => (
+                    <div key={p.id} 
+                        className="absolute text-3xl font-black text-yellow-500 animate-float-text pointer-events-none z-50"
+                        style={{ left: p.x, top: p.y }}>
+                    {p.val}
+                    </div>
+                ))}
+            </>
+        ));
 
         const GameBrandTitle = memo(({ isSuccess }) => (
             <div className="relative w-full h-32 flex items-center justify-center">
@@ -129,12 +627,8 @@
                     <path d="M-20 -20 L -25 -40 L -5 -25 Z" fill="#FFF" stroke="#E2E8F0" strokeWidth="2" />
                     <path d="M20 -20 L 25 -40 L 5 -25 Z" fill="#FFF" stroke="#E2E8F0" strokeWidth="2" />
                     <g>
-                        <circle cx="-12" cy="5" r="3" fill="#333">
-                        <animate attributeName="r" values="3;3;0.5;3" dur="4s" repeatCount="indefinite" />
-                        </circle>
-                        <circle cx="12" cy="5" r="3" fill="#333">
-                        <animate attributeName="r" values="3;3;0.5;3" dur="4s" repeatCount="indefinite" />
-                        </circle>
+                        <circle cx="-12" cy="5" r="3" fill="#333"><animate attributeName="r" values="3;3;0.5;3" dur="4s" repeatCount="indefinite" /></circle>
+                        <circle cx="12" cy="5" r="3" fill="#333"><animate attributeName="r" values="3;3;0.5;3" dur="4s" repeatCount="indefinite" /></circle>
                         <ellipse cx="-12" cy="12" rx="4" ry="2" fill="#F43F5E" opacity="0.3" />
                         <ellipse cx="12" cy="12" rx="4" ry="2" fill="#F43F5E" opacity="0.3" />
                     </g>
@@ -142,17 +636,7 @@
                     <ellipse cx="-20" cy="25" rx="6" ry="8" fill="#F43F5E" />
                     <ellipse cx="20" cy="25" rx="6" ry="8" fill="#F43F5E" />
                 </g>
-                <text 
-                    x="220" y="90" 
-                    textAnchor="middle" 
-                    fontFamily="sans-serif" 
-                    fontWeight="900" 
-                    fontSize="60"
-                    fill="url(#text-body)"
-                    stroke="url(#stroke-grad)"
-                    strokeWidth="4"
-                    style={{ letterSpacing: '4px' }}
-                >
+                <text x="220" y="90" textAnchor="middle" fontFamily="sans-serif" fontWeight="900" fontSize="60" fill="url(#text-body)" stroke="url(#stroke-grad)" strokeWidth="4" style={{ letterSpacing: '4px' }}>
                     {isSuccess ? "飞龙在天" : "鲤马翻身"}
                 </text>
                 <g transform="translate(340, 40) rotate(15)">
@@ -163,7 +647,7 @@
             </div>
         ));
 
-        const MochiLiMa = memo(({ isBack, isFallen }) => (
+        const MochiLiMa = memo(({ isBack, isFallen, isDizzy }) => (
             <svg viewBox="0 0 200 200" className="w-full h-full drop-shadow-xl" style={{ overflow: 'visible' }}>
                 <defs>
                 <linearGradient id="mochi-skin" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -171,12 +655,7 @@
                     <stop offset="100%" stopColor="#F1F5F9" />
                 </linearGradient>
                 </defs>
-
-                <g transform={
-                isFallen 
-                    ? "rotate(-90 100 100)" 
-                    : (isBack ? "rotate(180 100 100) translate(0, -20)" : "translate(0, 0)")
-                }>
+                <g transform={isBack ? "rotate(180 100 100) translate(0, -20)" : "translate(0, 0)"}>
                 <ellipse cx="100" cy="110" rx="75" ry="65" fill="url(#mochi-skin)" stroke="#E2E8F0" strokeWidth="2" />
                 <path d="M60 70 Q 100 30, 140 70 Q 100 100, 60 70" fill="#F43F5E" opacity="0.9" />
                 <path d="M50 60 L 45 40 L 65 50 Z" fill="#FFF" stroke="#E2E8F0" strokeWidth="2" />
@@ -190,7 +669,7 @@
                     <circle cx="0" cy="15" r="4" fill="#E2E8F0" opacity="0.5" />
                     <circle cx="-2" cy="15" r="1" fill="#94A3B8" />
                     <circle cx="2" cy="15" r="1" fill="#94A3B8" />
-                    {isBack || isFallen ? (
+                    {(isBack || isDizzy) ? (
                     <g stroke="#334155" strokeWidth="3" strokeLinecap="round" fill="none">
                         <path d="M-22 -6 L -16 0 L -22 6" />
                         <path d="M22 -6 L 16 0 L 22 6" />
@@ -200,6 +679,8 @@
                     <g>
                         <circle cx="-18" cy="0" r="5" fill="#1E293B" />
                         <circle cx="18" cy="0" r="5" fill="#1E293B" />
+                        <circle cx="-17" cy="-2" r="2" fill="#FFF" />
+                        <circle cx="23" cy="-2" r="2" fill="#FFF" />
                         <ellipse cx="-22" cy="8" rx="5" ry="3" fill="#F43F5E" opacity="0.3" />
                         <ellipse cx="22" cy="8" rx="5" ry="3" fill="#F43F5E" opacity="0.3" />
                     </g>
@@ -212,9 +693,7 @@
         ));
 
         const MajesticDragon = memo(({ isBackground }) => (
-            <div className={`fixed top-0 left-0 w-full h-[50vh] pointer-events-none flex items-center justify-center animate-dragon-rise transition-all duration-1000
-                ${isBackground ? 'z-0 opacity-20' : 'z-[9999] opacity-100'}
-            `}>
+            <div className={`fixed top-0 left-0 w-full h-[50vh] pointer-events-none flex items-center justify-center animate-dragon-rise transition-all duration-1000 ${isBackground ? 'z-0 opacity-20' : 'z-[9999] opacity-100'}`}>
                 <svg viewBox="0 0 400 400" className="w-full h-full drop-shadow-[0_0_50px_rgba(251,191,36,1)]" style={{ overflow: 'visible' }}>
                 <defs>
                     <linearGradient id="royal-gold" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -261,430 +740,6 @@
                 <text x="90" y="102" fontSize="20" fill="#DC2626" fontWeight="bold" transform="rotate(10 100 95)">吉</text>
             </svg>
         ));
-
-        // --- 2. High Performance Sub-Components ---
-
-        // Independent Component: Handles the heavy 60FPS animation loop internally
-        const PowerGauge = memo(({ active, onFlipAttempt, frozenValue, TARGET_START, TARGET_END }) => {
-            const [power, setPower] = useState(0);
-            const physicsRef = useRef({ pos: 0, velocity: 1.5, direction: 1, mode: 'normal', lastChange: 0 });
-            const requestRef = useRef();
-
-            useEffect(() => {
-                if (active) {
-                    physicsRef.current = { pos: 0, velocity: 1.5, direction: 1, mode: 'normal', lastChange: Date.now() };
-                    const animate = () => {
-                        const now = Date.now();
-                        const p = physicsRef.current;
-                        
-                        // Random behavior change
-                        if (now - p.lastChange > Math.random() * 1000 + 500) {
-                            const rand = Math.random();
-                            if (rand < 0.5) p.mode = 'normal'; 
-                            else if (rand < 0.7) p.mode = 'pause'; 
-                            else if (rand < 0.85) p.mode = 'reverse'; 
-                            else p.mode = 'sprint'; 
-                            p.lastChange = now;
-                        }
-
-                        let currentVelocity = p.velocity;
-                        if (p.mode === 'pause') currentVelocity = 0;
-                        else if (p.mode === 'reverse') currentVelocity = -p.velocity * 1.5; 
-                        else if (p.mode === 'sprint') currentVelocity = p.velocity * 3; 
-                        
-                        let nextPos = p.pos + (currentVelocity * p.direction);
-                        if (nextPos >= 100) { nextPos = 100; p.direction = -1; p.mode = 'normal'; } 
-                        else if (nextPos <= 0) { nextPos = 0; p.direction = 1; p.mode = 'normal'; }
-                        
-                        p.pos = nextPos;
-                        setPower(nextPos); // Triggers render ONLY inside PowerGauge
-                        requestRef.current = requestAnimationFrame(animate);
-                    };
-                    requestRef.current = requestAnimationFrame(animate);
-                } else {
-                    if (frozenValue !== undefined) {
-                        setPower(frozenValue); // Set to the frozen value when stopping
-                    }
-                    cancelAnimationFrame(requestRef.current);
-                }
-                return () => cancelAnimationFrame(requestRef.current);
-            }, [active, frozenValue]);
-
-            const handleClick = (e) => {
-                e.stopPropagation();
-                if (active) {
-                    onFlipAttempt(power); // Report result to parent
-                }
-            };
-
-            return (
-                <div className="bg-white/90 backdrop-blur-xl p-6 rounded-[2rem] shadow-xl border border-white">
-                    <div className="relative h-14 bg-slate-100 rounded-full overflow-hidden mb-6 shadow-inner border border-slate-200">
-                        <div className="absolute top-0 bottom-0 bg-green-400 z-10 opacity-80"
-                            style={{ left: `${TARGET_START}%`, width: `${TARGET_END - TARGET_START}%` }}>
-                            <div className="w-full h-full animate-pulse bg-white/40"></div>
-                        </div>
-                        <div 
-                            className="absolute top-1/2 -translate-y-1/2 w-6 h-6 z-20 transition-transform"
-                            style={{ left: `${power}%`, transform: 'translate(-50%, -50%)' }}
-                        >
-                            <CoinIcon size="w-full h-full" />
-                        </div>
-                    </div>
-
-                    <button 
-                        onClick={handleClick}
-                        disabled={!active}
-                        className={`w-full py-4 rounded-2xl font-bold text-xl shadow-lg transition-all active:scale-[0.98]
-                            ${active 
-                            ? 'bg-gradient-to-r from-orange-400 to-red-500 text-white shadow-orange-200 border-b-4 border-orange-600 cursor-pointer' 
-                            : 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none border-b-4 border-slate-300'}`}
-                    >
-                        {active ? (
-                            <span className="flex items-center justify-center gap-2">
-                            <Coins size={20} /> 消耗金币翻身 <Coins size={20} />
-                            </span>
-                        ) : '祈祷中...'}
-                    </button>
-                </div>
-            );
-        });
-
-        const ParticleLayer = memo(({ particles }) => (
-            <>
-                {particles.map(p => (
-                    <div key={p.id} 
-                        className="absolute text-3xl font-black text-yellow-500 animate-float-text pointer-events-none z-50"
-                        style={{ left: p.x, top: p.y }}>
-                    {p.val}
-                    </div>
-                ))}
-            </>
-        ));
-
-        // --- 3. Main Logic ---
-
-        const LiMaGame = () => {
-            const [gameState, setGameState] = useState('intro');
-            const [coins, setCoins] = useState(0);
-            const [clickCount, setClickCount] = useState(0);
-            const [timeLeft, setTimeLeft] = useState(10);
-            const [particles, setParticles] = useState([]);
-            const [playerName, setPlayerName] = useState("");
-            const [timestamp, setTimestamp] = useState("");
-            
-            // Logic state for the bar
-            const [frozenPower, setFrozenPower] = useState(0);
-            
-            const [animState, setAnimState] = useState('idle'); 
-            const [message, setMessage] = useState("");
-
-            const TARGET_START = 48.5; 
-            const TARGET_END = 51.5;
-
-            const addParticle = useCallback((x, y) => {
-                setParticles(prev => [...prev, { id: Date.now() + Math.random(), x, y, val: '+1' }]);
-            }, []);
-
-            useEffect(() => {
-                if (particles.length > 0) {
-                const timer = setTimeout(() => {
-                    setParticles(prev => prev.filter(p => Date.now() - p.id < 600));
-                }, 100);
-                return () => clearTimeout(timer);
-                }
-            }, [particles]);
-
-            const handleScreenClick = useCallback((e) => {
-                if (gameState !== 'shaking') return;
-                let points = 1;
-                if (e.type === 'touchstart') {
-                    points = e.changedTouches.length;
-                    Array.from(e.changedTouches).forEach(t => addParticle(t.clientX, t.clientY));
-                } else {
-                    addParticle(e.clientX, e.clientY);
-                }
-                setClickCount(c => c + points);
-                setAnimState('shake-fish');
-                setTimeout(() => setAnimState('idle'), 50);
-            }, [gameState, addParticle]);
-
-            useEffect(() => {
-                let timer;
-                if (gameState === 'shaking') {
-                timer = setInterval(() => {
-                    setTimeLeft(prev => {
-                    if (prev <= 1) {
-                        clearInterval(timer);
-                        setGameState('transition');
-                        return 0;
-                    }
-                    return prev - 1;
-                    });
-                }, 1000);
-                }
-                return () => clearInterval(timer);
-            }, [gameState]);
-
-            useEffect(() => {
-                if (gameState === 'transition') {
-                const earned = Math.max(1, Math.min(8, Math.floor(clickCount / 19)));
-                setCoins(earned);
-                setMessage(`点击 ${clickCount} 次！获得 ${earned} 金币！`);
-                setTimeout(() => {
-                    setGameState('playing');
-                    setMessage("点击滑块，帮它翻身！");
-                }, 2000);
-                }
-            }, [gameState, clickCount]);
-
-            const handleFlip = useCallback((powerValue) => {
-                if (gameState !== 'playing') return;
-                
-                // Freeze the visual bar at the clicked position
-                setFrozenPower(powerValue);
-
-                const newCoins = coins - 1;
-                setCoins(newCoins);
-                const isSuccess = powerValue >= TARGET_START && powerValue <= TARGET_END;
-                
-                setGameState('animating'); 
-                
-                if (isSuccess) {
-                    setMessage("翻身成功！化龙飞升！");
-                    setAnimState('soar');
-                    setTimeout(() => setGameState('naming'), 4000);
-                } else {
-                    setMessage(newCoins > 0 ? "没扶稳... 再来！" : "金币耗尽... 躺平了");
-                    setAnimState('spin-fail');
-                    setTimeout(() => {
-                        if (newCoins > 0) {
-                            setGameState('playing');
-                            setAnimState('idle'); 
-                            setMessage("看准绿色区域点击！");
-                        } else {
-                            setGameState('gameover');
-                            setAnimState('fallen-freeze');
-                        }
-                    }, 1500);
-                }
-            }, [gameState, coins]);
-
-            const handleNameSubmit = (e) => {
-                e.preventDefault();
-                if (!playerName.trim()) return;
-                const now = new Date();
-                setTimestamp(`${now.getFullYear()}.${now.getMonth()+1}.${now.getDate()} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`);
-                setGameState('certificate');
-            };
-
-            const resetGame = useCallback((e) => {
-                e && e.stopPropagation();
-                setGameState('intro');
-                setCoins(0);
-                setClickCount(0);
-                setTimeLeft(10);
-                setFrozenPower(0); // Reset visual bar
-                setAnimState('idle');
-                setMessage("");
-                setPlayerName("");
-            }, []);
-
-            useEffect(() => {
-                if (gameState === 'intro') {
-                setMessage("我是圆滚滚的鲤马...");
-                setAnimState('walk');
-                const t1 = setTimeout(() => { setMessage("脚滑了！"); setAnimState('slip'); }, 1500);
-                const t2 = setTimeout(() => { 
-                    setAnimState('fallen-freeze'); 
-                    setMessage("翻不过来了... 救命"); 
-                }, 2500);
-                return () => { clearTimeout(t1); clearTimeout(t2); };
-                }
-            }, [gameState]);
-
-            const isDragonBackground = gameState === 'naming' || gameState === 'certificate';
-
-            return (
-                <div 
-                className="min-h-screen flex flex-col items-center justify-center relative touch-manipulation"
-                onMouseDown={handleScreenClick}
-                onTouchStart={handleScreenClick}
-                >
-                
-                {/* 顶部金币栏 */}
-                <div className="absolute top-0 w-full p-4 flex justify-between items-start z-30 pointer-events-none">
-                    <div className="bg-white/90 backdrop-blur px-4 py-2 rounded-full shadow-md border-2 border-rose-200 flex items-center gap-2">
-                        <div className="w-8 h-8"><CoinIcon /></div>
-                        <span className="font-bold text-xl text-orange-600">{coins}</span>
-                    </div>
-                    <button onClick={resetGame} className="p-3 bg-white/80 rounded-full shadow-sm hover:bg-white transition cursor-pointer pointer-events-auto text-slate-500">
-                        <IconRestart />
-                    </button>
-                </div>
-
-                {/* 粒子层 */}
-                <ParticleLayer particles={particles} />
-
-                {/* 真龙 (Fixed) - 动态层级控制 */}
-                {(animState === 'soar' || isDragonBackground) && (
-                    <MajesticDragon isBackground={isDragonBackground} />
-                )}
-
-                {/* 主内容区 */}
-                <div className="z-10 w-full max-w-md h-full flex flex-col items-center justify-center p-4 gap-4 pointer-events-none">
-                    
-                    {/* 标题 */}
-                    {(gameState === 'intro' || gameState === 'success' || gameState === 'certificate') && (
-                    <div className="w-full mt-4">
-                        <GameBrandTitle isSuccess={gameState === 'certificate'} />
-                    </div>
-                    )}
-
-                    {/* 舞台 */}
-                    <div className="relative w-full h-[320px] flex items-center justify-center shrink-0">
-                    
-                    {/* 1. 游戏主体 (非输入阶段) */}
-                    {!isDragonBackground && (
-                        <div className="relative w-full h-full flex items-center justify-center">
-                        <div className={`w-64 h-64 transition-all duration-500 relative
-                            ${animState === 'walk' ? 'animate-walk' : ''}
-                            ${animState === 'slip' ? 'animate-slip' : ''}
-                            ${animState === 'fallen-freeze' || gameState === 'gameover' ? 'rotate-[-90deg]' : ''}
-                            ${animState === 'soar' ? 'animate-soar-lima' : ''}
-                            ${animState === 'spin-fail' ? 'animate-fail-spin' : ''}
-                            `}>
-                            {gameState === 'shaking' || gameState === 'transition' ? (
-                                <div className={animState === 'shake-fish' ? 'rotate-12 scale-110 transition-transform' : ''}>
-                                <PiggyBank />
-                                </div>
-                            ) : (
-                                <MochiLiMa isBack={animState !== 'soar' && gameState !== 'gameover'} isFallen={gameState === 'gameover' || animState === 'fallen-freeze' || animState === 'slip'} />
-                            )}
-                        </div>
-
-                        {/* 摇钱按钮 */}
-                        {gameState === 'intro' && animState === 'fallen-freeze' && (
-                            <div className="absolute top-[85%] pointer-events-auto animate-in fade-in zoom-in duration-500">
-                                <button 
-                                onClick={(e) => {e.stopPropagation(); setGameState('shaking'); setMessage("狂点屏幕摇钱！！");}}
-                                className="bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 px-12 rounded-full shadow-xl animate-pulse text-xl flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                                >
-                                <IconHand /> 救救鲤马
-                                </button>
-                            </div>
-                        )}
-                        
-                        {/* 摇钱计数 */}
-                        {gameState === 'shaking' && (
-                            <div className="absolute bottom-0 text-center w-full">
-                            <div className="text-8xl font-black text-slate-900 opacity-5">{clickCount}</div>
-                            </div>
-                        )}
-                        </div>
-                    )}
-
-                    {/* 4. 输入名字 (浮层，高层级) */}
-                    {gameState === 'naming' && (
-                        <div className="bg-white/90 backdrop-blur-md p-6 rounded-2xl shadow-2xl w-full max-w-xs pointer-events-auto animate-in zoom-in z-[10000]">
-                        <h3 className="text-xl font-bold text-center text-orange-600 mb-4">✨ 有缘人留名 ✨</h3>
-                        <form onSubmit={handleNameSubmit} className="flex flex-col gap-4">
-                            <input 
-                            type="text" 
-                            value={playerName}
-                            onChange={(e) => setPlayerName(e.target.value)}
-                            placeholder="输入你的名字..."
-                            className="w-full px-4 py-3 rounded-xl border-2 border-orange-200 focus:border-orange-500 outline-none text-center font-bold text-lg"
-                            maxLength={8}
-                            autoFocus
-                            />
-                            <button type="submit" className="w-full bg-orange-500 text-white py-3 rounded-xl font-bold shadow-lg hover:bg-orange-600">
-                            生成灵签
-                            </button>
-                        </form>
-                        </div>
-                    )}
-
-                    {/* 5. 灵签证书 (浮层，高层级) */}
-                    {gameState === 'certificate' && (
-                        <div className="bg-[#FFFBEB] p-6 rounded-lg shadow-2xl w-64 border-4 border-orange-500 flex flex-col items-center gap-2 pointer-events-auto animate-in slide-in-from-bottom-10 relative overflow-hidden z-[10000]">
-                        <div className="absolute inset-0 opacity-10 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCI+PGNpcmNsZSBjeD0iMiIgY3k9IjIiIHI9IjEiIGZpbGw9IiMwMDAiLz48L3N2Zz4=')]"></div>
-                        
-                        <div className="text-red-600 font-bold text-lg border-2 border-red-600 px-2 py-0.5 rounded mb-2">上上签</div>
-                        <h2 className="text-2xl font-black text-slate-800">{playerName}</h2>
-                        <div className="w-full h-px bg-orange-200 my-1"></div>
-                        <p className="text-sm text-slate-500 font-mono">{timestamp}</p>
-                        <div className="text-4xl my-2">🐉</div>
-                        <p className="text-orange-600 font-bold text-xl">飞龙在天</p>
-                        <p className="text-xs text-slate-400 mt-2">鲤马翻身记 · 留念</p>
-                        </div>
-                    )}
-
-                    </div>
-
-                    {/* 底部交互区 */}
-                    <div className="w-full max-w-md z-20 flex flex-col gap-4 pointer-events-auto min-h-[100px]">
-                    
-                    {gameState !== 'naming' && gameState !== 'certificate' && (
-                        <div className={`text-center h-8 transition-opacity duration-300 ${message ? 'opacity-100' : 'opacity-0'}`}>
-                        <span className="bg-white/80 px-6 py-2 rounded-xl shadow-sm text-slate-600 font-bold text-sm border border-slate-200">
-                            {message}
-                        </span>
-                        </div>
-                    )}
-
-                    {gameState === 'shaking' && (
-                        <div className="space-y-2 animate-in slide-in-from-bottom-5">
-                        <div className="flex justify-between text-xs font-bold text-slate-400 uppercase tracking-widest">
-                            <span>Time Limit</span>
-                            <span>{timeLeft}s</span>
-                        </div>
-                        <div className="w-full h-4 bg-slate-200 rounded-full overflow-hidden border border-slate-300">
-                            <div className="h-full bg-red-500 transition-all duration-1000 ease-linear"
-                                style={{ width: `${(timeLeft / 10) * 100}%` }} />
-                        </div>
-                        </div>
-                    )}
-
-                    {/* Optimized Power Gauge Section */}
-                    {(gameState === 'playing' || gameState === 'animating' || gameState === 'gameover') && (
-                        <>
-                        {gameState === 'gameover' ? (
-                             <div className="bg-white/90 backdrop-blur-xl p-6 rounded-[2rem] shadow-xl border border-white">
-                                <div className="relative h-14 bg-slate-100 rounded-full overflow-hidden mb-6 shadow-inner border border-slate-200 opacity-50">
-                                    <div className="absolute top-0 bottom-0 bg-green-400 z-10 opacity-80"
-                                        style={{ left: `${TARGET_START}%`, width: `${TARGET_END - TARGET_START}%` }}></div>
-                                    <div className="absolute top-1/2 -translate-y-1/2 w-6 h-6 z-20"
-                                        style={{ left: `${frozenPower}%`, transform: 'translate(-50%, -50%)' }}>
-                                        <CoinIcon size="w-full h-full" />
-                                    </div>
-                                </div>
-                                <button onClick={resetGame} className="w-full py-4 bg-slate-800 text-white rounded-2xl font-bold shadow-lg hover:bg-slate-700 transition cursor-pointer">
-                                没钱了... 重开
-                                </button>
-                            </div>
-                        ) : (
-                            <PowerGauge 
-                                active={gameState === 'playing'} 
-                                onFlipAttempt={handleFlip} 
-                                frozenValue={frozenPower}
-                                TARGET_START={TARGET_START}
-                                TARGET_END={TARGET_END}
-                            />
-                        )}
-                        </>
-                    )}
-
-                    {gameState === 'certificate' && (
-                        <button onClick={resetGame} className="w-full py-4 bg-gradient-to-r from-yellow-400 to-orange-500 text-white font-bold rounded-2xl shadow-xl animate-bounce text-xl cursor-pointer">
-                        再来一次！
-                        </button>
-                    )}
-                    </div>
-                </div>
-                </div>
-            );
-        };
 
         const root = ReactDOM.createRoot(document.getElementById('root'));
         root.render(<LiMaGame />);
